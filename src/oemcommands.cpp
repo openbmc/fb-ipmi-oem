@@ -1034,6 +1034,12 @@ ipmi_ret_t ipmiOemDbgGetFrameInfo(
     uint8_t* res = reinterpret_cast<uint8_t*>(response);
     uint8_t num_frames = debugCardFrameSize;
 
+    if (req == nullptr || *data_len < SIZE_IANA_ID)
+    {
+        *data_len = 0;
+        return ipmi::ccReqDataLenInvalid;
+    }
+
     std::memcpy(res, req, SIZE_IANA_ID); // IANA ID
     res[SIZE_IANA_ID] = num_frames;
     *data_len = SIZE_IANA_ID + 1;
@@ -1051,6 +1057,13 @@ ipmi_ret_t ipmiOemDbgGetUpdFrames(
     uint8_t* req = reinterpret_cast<uint8_t*>(request);
     uint8_t* res = reinterpret_cast<uint8_t*>(response);
     uint8_t num_updates = 3;
+
+    if (req == nullptr || *data_len < SIZE_IANA_ID)
+    {
+        *data_len = 0;
+        return ipmi::ccReqDataLenInvalid;
+    }
+
     *data_len = 4;
 
     std::memcpy(res, req, SIZE_IANA_ID); // IANA ID
@@ -1078,6 +1091,12 @@ ipmi_ret_t ipmiOemDbgGetPostDesc(
     uint8_t phase = 0;
     uint8_t descLen = 0;
     int ret;
+
+    if (req == nullptr || *data_len < SIZE_IANA_ID + 2)
+    {
+        *data_len = 0;
+        return ipmi::ccReqDataLenInvalid;
+    }
 
     index = req[3];
     phase = req[4];
@@ -1118,6 +1137,12 @@ ipmi_ret_t ipmiOemDbgGetGpioDesc(
     uint8_t descLen = 0;
     int ret;
 
+    if (req == nullptr || *data_len < SIZE_IANA_ID + 1)
+    {
+        *data_len = 0;
+        return ipmi::ccReqDataLenInvalid;
+    }
+
     index = req[3];
 
     ret = plat_udbg_get_gpio_desc(index, &next, &level, &pinDef, &descLen,
@@ -1155,6 +1180,12 @@ ipmi_ret_t ipmiOemDbgGetFrameData(
     uint8_t count;
     int ret;
 
+    if (req == nullptr || *data_len < SIZE_IANA_ID + 2)
+    {
+        *data_len = 0;
+        return ipmi::ccReqDataLenInvalid;
+    }
+
     frame = req[3];
     page = req[4];
 
@@ -1191,6 +1222,12 @@ ipmi_ret_t ipmiOemDbgGetCtrlPanel(
     uint8_t item;
     uint8_t count;
     ipmi_ret_t ret;
+
+    if (req == nullptr || *data_len < SIZE_IANA_ID + 3)
+    {
+        *data_len = 0;
+        return ipmi::ccReqDataLenInvalid;
+    }
 
     panel = req[3];
     operation = req[4];
