@@ -47,6 +47,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #define SIZE_IANA_ID 3
@@ -1821,7 +1822,13 @@ std::vector<BtpprEntry> scanBtpprFiles()
             continue;
         }
 
-        out.emplace_back(BtpprEntry{idx, it->path()});
+        const auto mtime = it->last_write_time(ec);
+        if (ec)
+        {
+            ec.clear();
+            continue;
+        }
+        out.emplace_back(BtpprEntry{idx, it->path(), mtime});
     }
 
     // Remove entries that already have a corresponding status file
@@ -1835,12 +1842,33 @@ std::vector<BtpprEntry> scanBtpprFiles()
                              }),
               out.end());
 
+    // Oldest request first. The error number N alone is not a total order:
+    // dram-runtime and mca-runtime files share N, and N wraps.
     std::sort(out.begin(), out.end(),
               [](const BtpprEntry& a, const BtpprEntry& b) {
-                  return a.index < b.index;
+                  return std::tie(a.mtime, a.path) < std::tie(b.mtime, b.path);
               });
 
     return out;
+}
+
+// The BIOS reads PPR_ROW_COUNT, then PPR_ROW_ADDR and SET_PPR for each index
+// 0..count-1. SET_PPR writes the status file that removes a request from the
+// pending list, so the indexes must refer to the list as it was at
+// PPR_ROW_COUNT: rescanning on every call shifts the remaining requests down
+// and every second request is skipped. The list is taken at PPR_ROW_COUNT and
+// reused until the next PPR_ROW_COUNT.
+static std::vector<BtpprEntry> btpprList;
+static bool btpprListValid = false;
+
+static const std::vector<BtpprEntry>& getBtpprList(bool refresh)
+{
+    if (refresh || !btpprListValid)
+    {
+        btpprList = scanBtpprFiles();
+        btpprListValid = true;
+    }
+    return btpprList;
 }
 
 std::vector<BtpprData> parseBtpprFile(const std::filesystem::path& path,
@@ -1900,6 +1928,11 @@ ipmi_ret_t ipmiOemGetPpr(ipmi_netfn_t, ipmi_cmd_t, ipmi_request_t request,
 {
     uint8_t* req = reinterpret_cast<uint8_t*>(request);
     uint8_t* res = reinterpret_cast<uint8_t*>(response);
+
+    if (*data_len < 1)
+    {
+        return ipmi::ccReqDataLenInvalid;
+    }
     uint8_t selParam = req[0];
 
     if (selParam == PPR_ROW_COUNT && *data_len != 1)
@@ -1917,16 +1950,21 @@ ipmi_ret_t ipmiOemGetPpr(ipmi_netfn_t, ipmi_cmd_t, ipmi_request_t request,
     {
         case PPR_ROW_COUNT:
         {
+            const auto& files = getBtpprList(true);
             *data_len = 1;
-            res[0] = scanBtpprFiles().size();
+            res[0] =
+                static_cast<uint8_t>(std::min<size_t>(files.size(), UINT8_MAX));
+            lg2::info("BTPPR row count {COUNT}", "COUNT", files.size());
             break;
         }
         case PPR_ROW_ADDR:
         {
             uint8_t pprIndex = req[1];
-            auto files = scanBtpprFiles();
+            const auto& files = getBtpprList(false);
             if (pprIndex >= files.size())
                 return ipmi::ccParmOutOfRange;
+            lg2::info("BTPPR row {INDEX}: {PATH}", "INDEX", pprIndex, "PATH",
+                      files[pprIndex].path.string());
 
             auto entries = parseBtpprFile(files[pprIndex].path, pprIndex);
             if (entries.empty())
@@ -1960,24 +1998,37 @@ ipmi_ret_t ipmiOemSetPpr(ipmi_netfn_t, ipmi_cmd_t, ipmi_request_t request,
                          ipmi_context_t)
 {
     uint8_t* req = reinterpret_cast<uint8_t*>(request);
-    uint8_t pprIndex = req[0];
-    uint8_t pprResult = req[1];
 
     if (*data_len != 2)
     {
         return ipmi::ccReqDataLenInvalid;
     }
 
+    uint8_t pprIndex = req[0];
+    uint8_t pprResult = req[1];
+
     *data_len = 0;
 
-    // Find the file matching this index
-    auto files = scanBtpprFiles();
+    // The index refers to the list taken at PPR_ROW_COUNT
+    const auto& files = getBtpprList(false);
     if (pprIndex >= files.size())
     {
         return ipmi::ccParmOutOfRange;
     }
 
-    const auto& filePath = files[pprIndex].path;
+    const std::filesystem::path filePath = files[pprIndex].path;
+
+    // amd-ras-manager may have rewritten this request file since
+    // PPR_ROW_COUNT; that new request has not been repaired yet.
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time(filePath, ec);
+    if (ec || (mtime != files[pprIndex].mtime))
+    {
+        lg2::error("BTPPR row {INDEX}: {PATH} changed since the row count, "
+                   "result not recorded",
+                   "INDEX", pprIndex, "PATH", filePath.string());
+        return ipmi::ccParmOutOfRange;
+    }
 
     // Read the original btppr JSON
     std::ifstream in(filePath);
@@ -2043,15 +2094,39 @@ ipmi_ret_t ipmiOemSetPpr(ipmi_netfn_t, ipmi_cmd_t, ipmi_request_t request,
     std::string statusName = stem + "_status.json";
     std::filesystem::path statusPath = filePath.parent_path() / statusName;
 
-    std::ofstream out(statusPath);
-    if (!out)
+    // Write to a temporary file and rename it, so a reader never sees a
+    // partial status file
+    std::filesystem::path tmpPath = statusPath;
+    tmpPath += ".tmp";
     {
-        lg2::error("Result JSON output failed: {PATH}", "PATH",
-                   statusPath.string());
+        std::ofstream out(tmpPath, std::ios::trunc);
+        if (!out)
+        {
+            lg2::error("Result JSON output failed: {PATH}", "PATH",
+                       tmpPath.string());
+            return ipmi::ccUnspecifiedError;
+        }
+        out << output.dump(4) << std::endl;
+        out.close();
+        if (!out)
+        {
+            lg2::error("Result JSON output failed: {PATH}", "PATH",
+                       tmpPath.string());
+            std::filesystem::remove(tmpPath, ec);
+            return ipmi::ccUnspecifiedError;
+        }
+    }
+    std::filesystem::rename(tmpPath, statusPath, ec);
+    if (ec)
+    {
+        lg2::error("Result JSON rename failed: {PATH}: {ERROR}", "PATH",
+                   statusPath.string(), "ERROR", ec.message());
+        std::filesystem::remove(tmpPath, ec);
         return ipmi::ccUnspecifiedError;
     }
-    out << output.dump(4) << std::endl;
-    out.close();
+
+    lg2::info("BTPPR row {INDEX}: result {RESULT} recorded in {PATH}", "INDEX",
+              pprIndex, "RESULT", pprResult, "PATH", statusPath.string());
 
     return ipmi::ccSuccess;
 }
