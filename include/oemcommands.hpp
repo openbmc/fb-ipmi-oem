@@ -188,6 +188,7 @@ struct BtpprEntry
 {
     uint32_t index;
     std::filesystem::path path;
+    std::filesystem::file_time_type mtime;
 };
 
 #pragma pack(push, 1)
