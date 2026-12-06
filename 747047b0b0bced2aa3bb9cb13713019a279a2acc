@@ -1,0 +1,38 @@
+{
+  "comments": [
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "5dabad03_96be4678",
+        "filename": "src/oemcommands.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 1864,
+      "author": {
+        "id": 1003195
+      },
+      "writtenOn": "2026-12-06T17:12:09Z",
+      "side": 1,
+      "message": "Could another PPR_ROW_COUNT request arrive while BIOS is processing the current list? Refreshing the global snapshot then can change the index-to-file mapping between PPR_ROW_ADDR and SET_PPR, potentially recording a result against the wrong request. How can we keep the snapshot stable for the whole processing session?",
+      "revId": "747047b0b0bced2aa3bb9cb13713019a279a2acc",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": true,
+      "key": {
+        "uuid": "f172b937_5de17f36",
+        "filename": "src/oemcommands.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 2024,
+      "author": {
+        "id": 1003195
+      },
+      "writtenOn": "2026-12-06T17:12:09Z",
+      "side": 1,
+      "message": "Could the request be rewritten after this timestamp check but before the status file is renamed? In that case, the result could be recorded for a request BIOS has not repaired. Can the request version and status publication be synchronized with the producer?",
+      "revId": "747047b0b0bced2aa3bb9cb13713019a279a2acc",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    }
+  ]
+}
