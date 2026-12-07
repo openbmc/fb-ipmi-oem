@@ -18,6 +18,24 @@
       "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
     },
     {
+      "unresolved": false,
+      "key": {
+        "uuid": "62a756f1_e95ff68f",
+        "filename": "src/oemcommands.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 1864,
+      "author": {
+        "id": 1002701
+      },
+      "writtenOn": "2026-12-07T00:21:47Z",
+      "side": 1,
+      "message": "Good point. In patch set 2 SET_PPR does not look the index up in the list alone: it records a result only for the request that PPR_ROW_ADDR served for that index since the last PPR_ROW_COUNT, and only while the file still has the same content. A new PPR_ROW_COUNT clears what was served, so a SET_PPR that arrives after it for a row not read again is refused (parameter out of range) and logged instead of being recorded against another request.\nOn a Helios-P system (OEM GET_PPR / SET_PPR from the host): with patch set 1, a SET_PPR without PPR_ROW_ADDR and a SET_PPR after a new PPR_ROW_COUNT were both recorded; with patch set 2 both are refused, and a normal session still records every row.",
+      "parentUuid": "5dabad03_96be4678",
+      "revId": "747047b0b0bced2aa3bb9cb13713019a279a2acc",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
       "unresolved": true,
       "key": {
         "uuid": "f172b937_5de17f36",
@@ -31,6 +49,24 @@
       "writtenOn": "2026-12-06T17:12:09Z",
       "side": 1,
       "message": "Could the request be rewritten after this timestamp check but before the status file is renamed? In that case, the result could be recorded for a request BIOS has not repaired. Can the request version and status publication be synchronized with the producer?",
+      "revId": "747047b0b0bced2aa3bb9cb13713019a279a2acc",
+      "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
+    },
+    {
+      "unresolved": false,
+      "key": {
+        "uuid": "de69f15b_738febc9",
+        "filename": "src/oemcommands.cpp",
+        "patchSetId": 1
+      },
+      "lineNbr": 2024,
+      "author": {
+        "id": 1002701
+      },
+      "writtenOn": "2026-12-07T00:21:47Z",
+      "side": 1,
+      "message": "Patch set 2 compares the request content with what PPR_ROW_ADDR served (not the mtime), and after the status file is in place it reads the request again: if it changed, the status is removed and the result refused. On the producer side, amd-bmc-ras now writes a reused boot-time request (temporary file and rename) before it removes the old status (https://github.com/AMDESE/amd-bmc-ras/pull/231). With both, a status left for a request that was not repaired is always removed.",
+      "parentUuid": "f172b937_5de17f36",
       "revId": "747047b0b0bced2aa3bb9cb13713019a279a2acc",
       "serverId": "adbd0a64-1f21-4d83-b585-671fe73cb6e4"
     }
