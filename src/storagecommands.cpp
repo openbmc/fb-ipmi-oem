@@ -416,7 +416,10 @@ ipmi_ret_t ipmiStorageWriteFRUData(
     if (atEnd)
     {
         // cancel timer, we're at the end so might as well send it
-        cacheTimer->stop();
+        if (cacheTimer != nullptr)
+        {
+            cacheTimer->stop();
+        }
         if (!writeFru())
         {
             return ipmi::ccInvalidFieldRequest;
